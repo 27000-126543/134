@@ -1,0 +1,489 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  engineer
+  expert
+  supervisor
+  execution
+  scientist
+  admin
+}
+
+enum SimulationStatus {
+  pending
+  preprocessing
+  meshing
+  flow_calculating
+  transport_calculating
+  risk_assessing
+  warning_review
+  scheme_optimizing
+  re_calculating
+  engineer_verifying
+  supervisor_approving
+  completed
+  error
+  rollback
+}
+
+enum WarningLevel {
+  attention
+  warning
+  critical
+}
+
+enum WarningStatus {
+  pending
+  reviewed
+  ignored
+}
+
+enum ApprovalStepStatus {
+  approved
+  rejected
+  pending
+}
+
+enum ApprovalStatus {
+  pending
+  engineer_approved
+  rejected
+  approved
+}
+
+enum LogLevel {
+  info
+  warning
+  error
+}
+
+enum BoundaryType {
+  dirichlet
+  neumann
+  cauchy
+}
+
+enum SourceType {
+  point
+  non_point
+  line
+}
+
+enum FlowModel {
+  richards
+  modflow
+}
+
+enum TransportModel {
+  mt3dms
+  mt3d
+}
+
+model User {
+  id            String          @id @default(uuid())
+  username      String          @unique
+  email         String          @unique
+  passwordHash  String
+  role          UserRole
+  fullName      String
+  phone         String?
+  department    String?
+  isActive      Boolean         @default(true)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  lastLoginAt   DateTime?
+
+  createdSites      Site[]            @relation("SiteCreator")
+  createdSimulations SimulationTask[] @relation("SimulationCreator")
+  reviewedWarnings  Warning[]         @relation("WarningReviewer")
+  approvalSteps     ApprovalStep[]
+  notifications     Notification[]
+
+  @@map("users")
+}
+
+model Site {
+  id          String    @id @default(uuid())
+  name        String
+  latitude    Float
+  longitude   Float
+  area        Float
+  aquiferCount Int
+  createdAt   DateTime  @default(now())
+  createdBy   String
+  creator     User      @relation("SiteCreator", fields: [createdBy], references: [id])
+
+  layers             AquiferLayer[]
+  boundaryConditions BoundaryCondition[]
+  pollutionSources   PollutionSource[]
+  monitoringWells    MonitoringWell[]
+  simulationTasks    SimulationTask[]
+
+  @@map("sites")
+}
+
+model AquiferLayer {
+  id                   String  @id @default(uuid())
+  siteId               String
+  name                 String
+  thickness            Float
+  hydraulicConductivity Float
+  porosity             Float
+  specificYield        Float
+  lithology            String
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@map("aquifer_layers")
+}
+
+model BoundaryCondition {
+  id          String       @id @default(uuid())
+  siteId      String
+  name        String
+  type        BoundaryType
+  locationX   Float
+  locationY   Float
+  locationZ   Float
+  value       Float
+  description String?
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@map("boundary_conditions")
+}
+
+model Contaminant {
+  id                 String  @id @default(uuid())
+  name               String
+  casNumber          String
+  initialConcentration Float
+  solubility         Float
+  density            Float
+  decayRate          Float
+  threshold          Float
+
+  pollutionSources PollutionSourceContaminant[]
+  measurements     MeasurementContaminant[]
+  warnings         Warning[]
+
+  @@map("contaminants")
+}
+
+model PollutionSource {
+  id         String     @id @default(uuid())
+  siteId     String
+  name       String
+  type       SourceType
+  locationX  Float
+  locationY  Float
+  locationZ  Float
+  startDate  DateTime
+  endDate    DateTime
+  activity   Boolean    @default(true)
+
+  site        Site                      @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  contaminants PollutionSourceContaminant[]
+  simulations SimulationTaskSource[]
+
+  @@map("pollution_sources")
+}
+
+model PollutionSourceContaminant {
+  id              String      @id @default(uuid())
+  pollutionSourceId String
+  contaminantId   String
+  concentration   Float
+
+  pollutionSource PollutionSource @relation(fields: [pollutionSourceId], references: [id], onDelete: Cascade)
+  contaminant     Contaminant     @relation(fields: [contaminantId], references: [id], onDelete: Cascade)
+
+  @@unique([pollutionSourceId, contaminantId])
+  @@map("pollution_source_contaminants")
+}
+
+model MonitoringWell {
+  id              String        @id @default(uuid())
+  siteId          String
+  name            String
+  locationX       Float
+  locationY       Float
+  locationZ       Float
+  screenTop       Float
+  screenBottom    Float
+  createdAt       DateTime      @default(now())
+
+  site         Site          @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  measurements Measurement[]
+  simulations  SimulationTaskWell[]
+
+  @@map("monitoring_wells")
+}
+
+model Measurement {
+  id           String                     @id @default(uuid())
+  wellId       String
+  timestamp    DateTime
+  waterLevel   Float
+  temperature  Float
+  ph           Float
+
+  well          MonitoringWell           @relation(fields: [wellId], references: [id], onDelete: Cascade)
+  contaminants  MeasurementContaminant[]
+
+  @@map("measurements")
+}
+
+model MeasurementContaminant {
+  id              String      @id @default(uuid())
+  measurementId   String
+  contaminantId   String
+  concentration   Float
+
+  measurement Measurement @relation(fields: [measurementId], references: [id], onDelete: Cascade)
+  contaminant Contaminant @relation(fields: [contaminantId], references: [id], onDelete: Cascade)
+
+  @@unique([measurementId, contaminantId])
+  @@map("measurement_contaminants")
+}
+
+model SimulationTask {
+  id               String            @id @default(uuid())
+  name             String
+  status           SimulationStatus  @default(pending)
+  siteParamsId     String
+  config           Json
+  progress         Json?
+  results          Json?
+  createdAt        DateTime          @default(now())
+  createdBy        String
+  creator          User              @relation("SimulationCreator", fields: [createdBy], references: [id])
+  updatedAt        DateTime          @updatedAt
+  pausedAt         DateTime?
+  rollbackTo       String?
+
+  site         Site                  @relation(fields: [siteParamsId], references: [id], onDelete: Cascade)
+  sources      SimulationTaskSource[]
+  wells        SimulationTaskWell[]
+  warnings     Warning[]
+  schemes      RemediationScheme[]
+  approval     ApprovalRecord?
+  logs         SimulationLog[]
+  qualityChecks QualityCheck[]
+
+  @@map("simulation_tasks")
+}
+
+model SimulationTaskSource {
+  id               String @id @default(uuid())
+  simulationTaskId String
+  pollutionSourceId String
+
+  simulationTask   SimulationTask   @relation(fields: [simulationTaskId], references: [id], onDelete: Cascade)
+  pollutionSource  PollutionSource  @relation(fields: [pollutionSourceId], references: [id], onDelete: Cascade)
+
+  @@unique([simulationTaskId, pollutionSourceId])
+  @@map("simulation_task_sources")
+}
+
+model SimulationTaskWell {
+  id               String @id @default(uuid())
+  simulationTaskId String
+  monitoringWellId String
+
+  simulationTask  SimulationTask  @relation(fields: [simulationTaskId], references: [id], onDelete: Cascade)
+  monitoringWell  MonitoringWell  @relation(fields: [monitoringWellId], references: [id], onDelete: Cascade)
+
+  @@unique([simulationTaskId, monitoringWellId])
+  @@map("simulation_task_wells")
+}
+
+model SimulationLog {
+  id             String    @id @default(uuid())
+  simulationId   String
+  timestamp      DateTime  @default(now())
+  level          LogLevel
+  message        String
+  details        Json?
+
+  simulation SimulationTask @relation(fields: [simulationId], references: [id], onDelete: Cascade)
+
+  @@map("simulation_logs")
+}
+
+model Warning {
+  id              String         @id @default(uuid())
+  taskId          String
+  level           WarningLevel
+  contaminantId   String
+  contaminantName String
+  concentration   Float
+  threshold       Float
+  locationX       Float
+  locationY       Float
+  locationZ       Float
+  timestamp       DateTime       @default(now())
+  status          WarningStatus  @default(pending)
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  reviewComment   String?
+
+  simulationTask SimulationTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  contaminant    Contaminant    @relation(fields: [contaminantId], references: [id])
+  reviewer       User?          @relation("WarningReviewer", fields: [reviewedBy], references: [id])
+
+  @@map("warnings")
+}
+
+model RemediationScheme {
+  id                  String  @id @default(uuid())
+  taskId              String
+  name                String
+  version             Int
+  extractionWells     Json
+  injectionWells      Json
+  treatmentFacilities Json
+  estimatedDuration   Float
+  estimatedCost       Float
+  metrics             Json
+  isOptimal           Boolean @default(false)
+  createdAt           DateTime @default(now())
+
+  simulationTask SimulationTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@map("remediation_schemes")
+}
+
+model ApprovalRecord {
+  id                    String         @id @default(uuid())
+  taskId                String         @unique
+  status                ApprovalStatus @default(pending)
+  notifiedToExecution   Boolean        @default(false)
+  executionNotifiedAt   DateTime?
+  createdAt             DateTime       @default(now())
+
+  simulationTask         SimulationTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  engineerVerificationId String?
+  supervisorApprovalId   String?
+  steps                  ApprovalStep[]   @relation("ApprovalStepRecord")
+  engineerVerification   ApprovalStep?   @relation("EngineerVerification", fields: [engineerVerificationId], references: [id])
+  supervisorApproval     ApprovalStep?   @relation("SupervisorApproval", fields: [supervisorApprovalId], references: [id])
+  history                ApprovalHistory[]
+
+  @@map("approval_records")
+}
+
+model ApprovalStep {
+  id                          String              @id @default(uuid())
+  recordId                    String
+  userId                      String
+  userName                    String
+  timestamp                   DateTime            @default(now())
+  status                      ApprovalStepStatus
+  comments                    String
+  attachments                 Json?
+  stepType                    String
+
+  record                      ApprovalRecord      @relation("ApprovalStepRecord", fields: [recordId], references: [id], onDelete: Cascade)
+  user                        User                @relation(fields: [userId], references: [id])
+  engineerVerificationRecords ApprovalRecord[]    @relation("EngineerVerification")
+  supervisorApprovalRecords   ApprovalRecord[]    @relation("SupervisorApproval")
+
+  @@map("approval_steps")
+}
+
+model ApprovalHistory {
+  id         String    @id @default(uuid())
+  recordId   String
+  action     String
+  performedBy String
+  performedAt DateTime  @default(now())
+  comments   String?
+  oldStatus  ApprovalStatus?
+  newStatus  ApprovalStatus
+
+  record ApprovalRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  @@map("approval_history")
+}
+
+model QualityCheck {
+  id             String   @id @default(uuid())
+  simulationId   String
+  checkType      String
+  status         String
+  message        String?
+  details        Json?
+  checkedAt      DateTime @default(now())
+
+  simulation SimulationTask @relation(fields: [simulationId], references: [id], onDelete: Cascade)
+
+  @@map("quality_checks")
+}
+
+model PerformanceMetric {
+  id                          String   @id @default(uuid())
+  date                        DateTime @unique
+  simulationCompletionRate    Float
+  averageWarningResponseTime  Float
+  schemeConvergenceCount      Int
+  qualityErrorRate            Float
+  totalSimulations            Int
+  completedSimulations        Int
+  warningsCount               Int
+  averageOptimizationIterations Float
+
+  @@map("performance_metrics")
+}
+
+model Report {
+  id             String   @id @default(uuid())
+  taskId         String?
+  type           String
+  title          String
+  status         String   @default("generating")
+  filePath       String?
+  generatedBy    String
+  generatedAt    DateTime @default(now())
+
+  @@map("reports")
+}
+
+model Notification {
+  id          String   @id @default(uuid())
+  userId      String
+  type        String
+  title       String
+  content     String?
+  relatedType String?
+  relatedId   String?
+  isRead      Boolean  @default(false)
+  readAt      DateTime?
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+model Recommendation {
+  id             String   @id @default(uuid())
+  type           String
+  targetId       String?
+  recommendation Json
+  score          Float
+  reason         String?
+  createdAt      DateTime @default(now())
+
+  @@map("recommendations")
+}
