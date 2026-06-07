@@ -1,4 +1,4 @@
-import { apiGet, apiPost, apiPut } from './api';
+import { apiGet, apiPost, apiPut, apiDelete } from './api';
 import type {
   ApiResponse,
   PaginatedResponse,
@@ -529,6 +529,27 @@ export const simulationService = {
           code: 200,
           message: '获取日志成功',
           data: logs,
+          timestamp: Date.now(),
+        });
+      }
+      throw error;
+    }
+  },
+
+  delete: async (id: string): Promise<ApiResponse<void>> => {
+    try {
+      return await apiDelete<void>(`/simulations/${id}`);
+    } catch (error) {
+      if (import.meta.env.VITE_USE_MOCK === 'true') {
+        const index = mockTasks.findIndex((s) => s.id === id);
+        if (index === -1) {
+          throw new Error('模拟任务不存在');
+        }
+        mockTasks.splice(index, 1);
+        return delay({
+          code: 200,
+          message: '删除模拟任务成功',
+          data: undefined as void,
           timestamp: Date.now(),
         });
       }

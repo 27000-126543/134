@@ -31,7 +31,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { message } from 'antd';
 import { simulationService } from '../../services/simulation.service';
-import { authStore } from '../../store/authStore';
+import { useAuthStore } from '../../store/authStore';
 import { handleApiError } from '../../services/api';
 import type { SimulationTask, SimulationStatus, ApiResponse, PaginatedResponse } from '../../types';
 
@@ -42,7 +42,7 @@ const { confirm } = Modal;
 
 const SimulationListPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = authStore();
+  const { user } = useAuthStore();
 
   const [loading, setLoading] = useState(false);
   const [tasks, setTasks] = useState<SimulationTask[]>([]);
@@ -200,9 +200,9 @@ const SimulationListPage: React.FC = () => {
   const canDelete = (task: SimulationTask) => {
     return (
       user?.role === 'admin' &&
-      task.status === 'pending' &&
-      task.status === 'completed' &&
-      task.status === 'error'
+      (task.status === 'pending' ||
+        task.status === 'completed' ||
+        task.status === 'error')
     );
   };
 
